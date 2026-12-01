@@ -2,6 +2,22 @@
 
 All notable changes to **ZeroMem（零忆）** (`zeromem` / `v2mem`) are documented in this file.
 
+## [0.2.2] - 2026-12-01
+
+### Added
+- **Opt-In Auto-Update Prompt & One-Click Upgrade (`v2mem/updater.py`, `v2mem/hud.py`, `v2mem/cli.py`)**:
+  - Added silent 12h-throttled GitHub Release checks (zero third-party dependencies, strict `X.Y.Z` SemVer validation, never delays startup or prints to `zmem mcp` stdio; opt out via UI toggle, `zmem update --no-auto-check`, or `ZEROMEM_NO_UPDATE_CHECK=1`).
+  - `zmem-hud` now shows a dark-slate prompt dialog (**立即更新** / **下次再说** with 24h snooze persisted in `~/.zeromem/update_state.json`) and supports one-click restart after upgrade; added right-click `"检查更新"` menu entry.
+  - Added `zmem update [--check] [--yes] [--version X.Y.Z] [--no-auto-check | --enable-auto-check]`: upgrades standard pip installs via `python -m pip install --upgrade --no-deps <official tag tarball>` and fast-forwards clean git checkouts via `git pull --ff-only` (refuses to overwrite dirty git trees).
+
+### Improved
+- **Hardened Extraction Contract (`v2mem/contracts.py`)**:
+  - Unified `FACT_EXTRACTION_SYSTEM` with `@imliulian/dsh-zeromem@0.2.3`: enforces same-language Simplified Chinese facts for Chinese/mixed sources, requires non-empty grounded `entities` (`1-6` named projects, tools, organizations, people, products, or technical terms explicitly present in the source), forbids external prior acronym expansion, preserves bare counts/metrics and multi-point capabilities/use cases, and forbids `| Involving:` metadata tails.
+  - Added deterministic `| Involving:` tail stripping in `guard_fact` and trailing sentence-punctuation tolerance in `is_evidence_verbatim_in_fact` while keeping `FACT_ADMISSION_SYSTEM` 100% pure native SFT English.
+- **Verbatim Evidence Folding in Read-Only Markdown Export (`v2mem/portability.py`, `v2mem/memory.py`, `v2mem/cli.py`)**:
+  - `export_markdown` and `zmem export --md` now default to `fold_verbatim=True`, replacing verbatim duplicate `原文证据` quotes with `*（与上方事实正文一致）*` while preserving segment ID / speaker role traceability and returning `fold_verbatim` + `verbatim_evidence_folded` counts.
+  - Added `--no-fold-verbatim` CLI flag and `fold_verbatim=False` SDK option to expand full evidence quotes on demand.
+
 ## [0.2.1] - 2026-11-27
 
 ### Improved

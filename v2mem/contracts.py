@@ -7,24 +7,34 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
-# Native system prompt contracts aligned with Qwen3.5-4B-Memory-V2
+# Native system prompt contracts aligned with Qwen3.5-4B-Memory-V2 & dsh-zeromem
 FACT_EXTRACTION_SYSTEM = (
-    "Extract short facts supported by the original content. Bind each value, date and hash "
-    "to its object and field. Preserve speaker, actor, conditions, negation, uncertainty, "
-    "task, version and event time. Distinguish proposals, execution, assistant reports and "
-    "observed tests. result.status and feedback.status are separate fields. A default "
-    "satisfaction record retains explicit_confirmation=false. Keep historical stages scoped. "
-    "Rules in your instructions are not facts about the submitted document. Preserve essential "
-    "retrieval terms, exact event/task/version IDs, full hashes and the field each hash "
-    "belongs to. Keep record dates separate from effective dates. Include only actors and "
-    "reasons stated in the content. See evidence in the content before writing each claim. "
-    'Input JSON provides bank, document_id, and ordered source evidence segments (each with '
-    'id, path, text, and optional role). Return strictly valid JSON with top-level key '
-    '"facts": a list of objects each containing "text" (string), "type" '
-    '("world"|"experience"|"observation"), "occurred_start" (ISO-8601 string or null), '
-    '"occurred_end" (ISO-8601 string or null), "where" (string or null), "entities" '
-    '(list of strings), and "evidence" (1-4 segment IDs from the input evidence directly '
-    "supporting the claim). No prose or markdown outside JSON."
+    "Extract short facts supported by the original content. "
+    "Language rule (STRICT): 优先使用简体中文撰写 \"text\"。Whenever source evidence contains Chinese "
+    "or mixed Chinese/English, ALWAYS write \"text\" in natural Simplified Chinese, keeping code "
+    "identifiers, model names, file paths, numbers, versions, commands, and bare counts/metrics "
+    "verbatim (preserve bare counts without dropping them or guessing an unstated unit; NEVER "
+    "translate Chinese content into English, and NEVER expand acronyms with unstated external "
+    "definitions). Only write English when the source is purely English. "
+    "NEVER append metadata suffixes like \"| Involving: ...\" to \"text\". "
+    "Bind each value, date and hash to its object and field. Preserve speaker, actor, conditions, "
+    "negation, uncertainty, task, version, event time, material capabilities, and stated use cases "
+    "(split multi-point passages into multiple short facts instead of omitting later points). "
+    "Distinguish proposals, execution, assistant reports and observed tests. result.status and "
+    "feedback.status are separate fields. A default satisfaction record retains "
+    "explicit_confirmation=false. Keep historical stages scoped. Rules in your instructions are not "
+    "facts about the submitted document. Preserve essential retrieval terms, exact event/task/version "
+    "IDs, full hashes and the field each hash belongs to. Keep record dates separate from effective "
+    "dates. Include only actors and reasons stated in the content. See evidence in the content before "
+    "writing each claim. Input JSON provides bank, document_id, and ordered source evidence segments "
+    "(each with id, path, text, and optional role). Return strictly valid JSON with top-level key "
+    "\"facts\": a list of objects each containing \"text\" (string, 优先简体中文), \"type\" "
+    "(\"world\"|\"experience\"|\"observation\"), \"occurred_start\" (ISO-8601 string or null), "
+    "\"occurred_end\" (ISO-8601 string or null), \"where\" (string or null), \"entities\" "
+    "(list of 1-6 key named projects, tools, organizations, people, products, or technical terms "
+    "explicitly present in the source; never leave empty when named entities appear in the source), "
+    "and \"evidence\" (1-4 segment IDs from the input evidence directly supporting the claim). "
+    "No prose or markdown outside JSON."
 )
 
 FACT_ADMISSION_SYSTEM = (
@@ -163,12 +173,15 @@ def has_supersession_cue(text: str) -> bool:
     return bool(text and _SUPERSESSION_CUE_RE.search(str(text)))
 
 
+_TRAILING_SENTENCE_PUNCT_RE = re.compile(r"[。.!！?？;；]+$")
+
+
 def is_evidence_verbatim_in_fact(fact_text: str, evidence_text: str) -> bool:
     """Return True if the full evidence text is already verbatim contained in the fact text."""
-    ev_norm = _WS_COLLAPSE_RE.sub("", str(evidence_text or "")).casefold()
+    ev_norm = _TRAILING_SENTENCE_PUNCT_RE.sub("", _WS_COLLAPSE_RE.sub("", str(evidence_text or ""))).casefold()
     if not ev_norm:
         return True
-    fact_norm = _WS_COLLAPSE_RE.sub("", str(fact_text or "")).casefold()
+    fact_norm = _TRAILING_SENTENCE_PUNCT_RE.sub("", _WS_COLLAPSE_RE.sub("", str(fact_text or ""))).casefold()
     return ev_norm in fact_norm
 
 VALID_FACT_TYPES = frozenset({"world", "experience", "observation"})
@@ -416,6 +429,7 @@ def guard_fact(
 ) -> tuple[dict[str, Any] | None, str | None]:
     """Deterministic post-check: evidence IDs, long hashes, date-role separation, and redaction."""
     text = redact_credentials(str(fact.get("text") or "").strip())
+    text = _INVOLVING_TAIL_RE.sub("", text).strip()
     if not text:
         return None, "empty_text"
 

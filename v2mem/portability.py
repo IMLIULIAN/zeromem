@@ -30,7 +30,7 @@ import sqlite3
 import time
 from typing import Any
 
-from .contracts import redact_credentials
+from .contracts import is_evidence_verbatim_in_fact, redact_credentials
 from .expiry import (
     evaluate_expiry,
     fact_matches_occurred_range,
@@ -126,7 +126,7 @@ def _format_blockquote(prefix: str, text: str) -> str:
     return "\n".join(out)
 
 
-def _render_fact_markdown(fact: dict[str, Any]) -> str:
+def _render_fact_markdown(fact: dict[str, Any], *, fold_verbatim: bool = True) -> tuple[str, int]:
     fid = fact["fact_id"]
     badges: list[str] = [f"`{fact['type']}`"]
     if fact["action"] == "revise":
@@ -139,8 +139,9 @@ def _render_fact_markdown(fact: dict[str, Any]) -> str:
     if fact.get("until_expiry"):
         badges.append(f"`{fact['until_expiry']['label']}`")
 
+    safe_fact_text = redact_credentials(fact["text"])
     lines = [f"### Fact #{fid} " + " ".join(badges), ""]
-    lines.append(redact_credentials(fact["text"]))
+    lines.append(safe_fact_text)
     lines.append("")
 
     meta_parts: list[str] = []
@@ -169,15 +170,22 @@ def _render_fact_markdown(fact: dict[str, Any]) -> str:
         newer = ", ".join(f"`Fact #{x}`" for x in fact["superseded_by"])
         lines.append(f"- **历史状态**: 已被更新事实 {newer} 替代")
 
+    verbatim_folded = 0
     evidence = fact.get("evidence") or []
     if evidence:
         lines.append("")
         for ev in evidence:
             role_part = f" · `{ev['role']}`" if ev.get("role") else ""
-            lines.append(_format_blockquote(f"**原文证据 (`{ev['id']}`{role_part})**: ", str(ev["text"])))
+            raw_ev_text = str(ev["text"])
+            safe_ev_text = redact_credentials(raw_ev_text)
+            if fold_verbatim and is_evidence_verbatim_in_fact(safe_fact_text, safe_ev_text):
+                lines.append(f"> **原文证据 (`{ev['id']}`{role_part})**: *（与上方事实正文一致）*")
+                verbatim_folded += 1
+            else:
+                lines.append(_format_blockquote(f"**原文证据 (`{ev['id']}`{role_part})**: ", raw_ev_text))
 
     lines.append("")
-    return "\n".join(lines)
+    return "\n".join(lines), verbatim_folded
 
 
 def _load_export_data(
@@ -353,6 +361,7 @@ def export_markdown(
     include_superseded: bool = True,
     include_evicted: bool = False,
     frontmatter: bool = True,
+    fold_verbatim: bool = True,
 ) -> dict[str, Any]:
     """Read-only export of ZeroMem SQLite facts and bound original evidence to Obsidian/Git Markdown."""
     if output_path is not None and output_dir is not None:
@@ -377,12 +386,15 @@ def export_markdown(
     )
     namespaces = sorted(by_ns.keys())
 
+    should_fold_verbatim = bool(fold_verbatim)
+
     if output_dir is not None:
         out_root = Path(output_dir).expanduser().resolve()
         out_root.mkdir(parents=True, exist_ok=True)
         used_stems: set[str] = set()
         written_files: list[str] = []
         index_rows: list[str] = []
+        verbatim_folded_total = 0
 
         for ns in namespaces:
             facts = by_ns[ns]
@@ -418,7 +430,9 @@ def export_markdown(
             )
             parts.append("")
             for f in facts:
-                parts.append(_render_fact_markdown(f))
+                rendered_md, folded_n = _render_fact_markdown(f, fold_verbatim=should_fold_verbatim)
+                parts.append(rendered_md)
+                verbatim_folded_total += folded_n
             ns_evicted = [r for r in evicted_rows if str(r.get("namespace")) == ns]
             if ns_evicted:
                 parts.append(_render_evicted_section(ns_evicted))
@@ -485,6 +499,8 @@ def export_markdown(
             "occurred_from": from_d.isoformat() if from_d else None,
             "occurred_to": to_d.isoformat() if to_d else None,
             "namespaces": namespaces,
+            "fold_verbatim": should_fold_verbatim,
+            "verbatim_evidence_folded": verbatim_folded_total,
             **counts,
             "files_written": written_files,
         }
@@ -518,11 +534,14 @@ def export_markdown(
     if not namespaces:
         parts.append("_当前筛选条件下无匹配记忆。_")
         parts.append("")
+    verbatim_folded_total = 0
     for ns in namespaces:
         parts.append(f"## 空间：`{ns}`（{len(by_ns[ns])} 条）")
         parts.append("")
         for f in by_ns[ns]:
-            parts.append(_render_fact_markdown(f))
+            rendered_md, folded_n = _render_fact_markdown(f, fold_verbatim=should_fold_verbatim)
+            parts.append(rendered_md)
+            verbatim_folded_total += folded_n
     if evicted_rows:
         parts.append(_render_evicted_section(evicted_rows))
 
@@ -547,6 +566,8 @@ def export_markdown(
         "occurred_from": from_d.isoformat() if from_d else None,
         "occurred_to": to_d.isoformat() if to_d else None,
         "namespaces": namespaces,
+        "fold_verbatim": should_fold_verbatim,
+        "verbatim_evidence_folded": verbatim_folded_total,
         **counts,
         "files_written": written_files,
     }

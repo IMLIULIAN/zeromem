@@ -179,15 +179,18 @@ zmem add -f ./notes.md --ns my-project
 zmem search "网关限流" --ns demo
 zmem search "项目 A" --ns demo --occurred-from 2025-01-01 --occurred-to 2025-12-31
 
-# 只读导出带原文引用的 Markdown（适配 Obsidian / Git 检视）
+# 只读导出带原文引用的 Markdown（适配 Obsidian / Git；默认折叠同文重复证据，加 --no-fold-verbatim 展开全文）
 zmem export --md -o ./zeromem-export.md
 zmem export --md --dir ./obsidian-zeromem
 
 # 走 SQLite Online Backup API 导出无 WAL 干净快照（安全放网盘同步）
 zmem backup -o ./zeromem-snapshot.db --sha256
 
-# 启动桌面悬浮状态条与工作台
+# 启动桌面悬浮状态条与工作台（内置启动静默查更新弹窗：立即更新 / 下次再说）
 zmem-hud
+
+# 手动检查或一键自动更新 ZeroMem 引擎（可选 --no-auto-check 关闭自动检查）
+zmem update
 
 # 查看统计
 zmem stats

@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import ctypes
+import subprocess
 import sys
 import threading
 import time
@@ -23,6 +24,7 @@ from .connectors import ClientStatus, connect_client, detect_clients, disconnect
 from .hardware import detect_hardware
 from .memory import Memory, RecallHit
 from .ollama import OllamaError, _is_v2_model_name
+from .updater import UpdateCheckResult, apply_update, check_for_update, set_auto_check, snooze_update
 
 TRANSPARENT_KEY = "#010203"
 
@@ -1190,6 +1192,7 @@ class FloatingStatusHud:
         self.menu.add_command(label="展开 / 收起小卡", command=self._toggle_expand)
         self.menu.add_command(label="置顶开关", command=self._toggle_topmost)
         self.menu.add_command(label="立即刷新", command=self._trigger_poll_now)
+        self.menu.add_command(label="检查更新", command=lambda: self._check_update_async(force=True))
         self.menu.add_separator()
         self.menu.add_command(label="退出", command=self.close)
 
@@ -1207,6 +1210,7 @@ class FloatingStatusHud:
         self._worker = threading.Thread(target=self._poll_loop, daemon=True)
         self._worker.start()
         self.root.after(800, self._tick_ui)
+        self.root.after(1600, lambda: self._check_update_async(force=False))
         if start_browser:
             self.root.after(150, self.open_workbench)
 
@@ -1464,6 +1468,217 @@ class FloatingStatusHud:
         ref_x = w - self._s(22)
         c.create_text(ref_x, foot_y, text="↻", fill=PALETTE["muted"], font=(font_family, 10, "bold"))
         self._hitboxes.append(((ref_x - self._s(12), foot_y - self._s(12), ref_x + self._s(12), foot_y + self._s(12)), self._trigger_poll_now))
+
+    def _check_update_async(self, *, force: bool = False) -> None:
+        if getattr(self, "_update_checking", False):
+            return
+        self._update_checking = True
+
+        def _worker() -> None:
+            try:
+                res = check_for_update(force=force)
+            except Exception:
+                res = None
+            finally:
+                self._update_checking = False
+            if self._stop_event.is_set() or res is None:
+                return
+
+            def _on_ui() -> None:
+                if self._stop_event.is_set():
+                    return
+                if res.should_prompt:
+                    self._show_update_dialog(res)
+                elif force:
+                    from tkinter import messagebox
+
+                    if res.status == "offline":
+                        messagebox.showwarning("检查更新", f"暂时无法连接更新源：\n{res.error}", parent=self.root)
+                    else:
+                        messagebox.showinfo("检查更新", f"当前已是最新版本 v{res.current_version}。", parent=self.root)
+
+            try:
+                self.root.after(0, _on_ui)
+            except Exception:
+                pass
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _restart_hud_process(self) -> None:
+        try:
+            args = [sys.executable, "-m", "v2mem.hud", "--db", str(self.memory.db_path)]
+            if self.expanded:
+                args.append("--expanded")
+            if self._workbench is not None and self._workbench.win.winfo_exists():
+                args.append("--browser")
+            if not self.topmost:
+                args.append("--no-topmost")
+            subprocess.Popen(args)
+        except Exception:
+            pass
+        self.close()
+
+    def _show_update_dialog(self, info: UpdateCheckResult) -> None:
+        existing = getattr(self, "_update_dlg", None)
+        if existing is not None:
+            try:
+                if existing.winfo_exists():
+                    existing.deiconify()
+                    existing.lift()
+                    return
+            except Exception:
+                pass
+
+        tk = self.tk
+        font_family = _ui_font()
+        dlg = tk.Toplevel(self.root)
+        self._update_dlg = dlg
+        dlg.title("ZeroMem · 发现新版本")
+        dlg.configure(bg=PALETTE["bg"])
+        dlg.geometry("430x290")
+        dlg.resizable(False, False)
+        dlg.attributes("-topmost", True)
+        _enable_windows_dark_titlebar(dlg)
+
+        wrap = tk.Frame(dlg, bg=PALETTE["bg"], padx=18, pady=16)
+        wrap.pack(fill="both", expand=True)
+
+        tk.Label(
+            wrap,
+            text=f"⬆ 发现 ZeroMem 新版本 v{info.latest_version}",
+            bg=PALETTE["bg"],
+            fg=PALETTE["text"],
+            font=(font_family, 12, "bold"),
+            anchor="w",
+        ).pack(fill="x")
+
+        tk.Label(
+            wrap,
+            text=f"当前版本 v{info.current_version} → 最新版本 v{info.latest_version}（数据完全保留）",
+            bg=PALETTE["bg"],
+            fg=PALETTE["muted"],
+            font=(font_family, 9),
+            anchor="w",
+        ).pack(fill="x", pady=(4, 10))
+
+        notes_text = info.release_notes or "包含引擎稳定性与体验改进，点击立即更新即可自动完成升级。"
+        notes_box = tk.Text(
+            wrap,
+            bg=PALETTE["card"],
+            fg=PALETTE["sub"],
+            relief="flat",
+            bd=0,
+            height=5,
+            wrap="word",
+            font=(font_family, 9),
+            padx=10,
+            pady=8,
+            highlightthickness=1,
+            highlightbackground=PALETTE["border"],
+        )
+        notes_box.insert("1.0", notes_text)
+        notes_box.configure(state="disabled")
+        notes_box.pack(fill="both", expand=True)
+
+        status_var = tk.StringVar(value="")
+        status_lbl = tk.Label(
+            wrap,
+            textvariable=status_var,
+            bg=PALETTE["bg"],
+            fg=PALETTE["sky"],
+            font=(font_family, 9),
+            anchor="w",
+            wraplength=390,
+            justify="left",
+        )
+        status_lbl.pack(fill="x", pady=(8, 4))
+
+        auto_var = tk.BooleanVar(value=info.auto_check)
+        tk.Checkbutton(
+            wrap,
+            text="启动时自动检查更新",
+            variable=auto_var,
+            command=lambda: set_auto_check(bool(auto_var.get())),
+            bg=PALETTE["bg"],
+            fg=PALETTE["muted"],
+            activebackground=PALETTE["bg"],
+            activeforeground=PALETTE["text"],
+            selectcolor=PALETTE["card"],
+            font=(font_family, 9),
+        ).pack(anchor="w")
+
+        foot = tk.Frame(wrap, bg=PALETTE["bg"])
+        foot.pack(fill="x", pady=(10, 0))
+
+        def _on_later() -> None:
+            snooze_update(info.latest_version)
+            dlg.destroy()
+
+        later_btn = tk.Button(
+            foot,
+            text="下次再说",
+            command=_on_later,
+            bg=PALETTE["card"],
+            fg=PALETTE["sub"],
+            activebackground=PALETTE["card_hover"],
+            activeforeground=PALETTE["text"],
+            relief="flat",
+            bd=0,
+            padx=14,
+            pady=7,
+            cursor="hand2",
+            font=(font_family, 9),
+        )
+        later_btn.pack(side="right")
+
+        update_btn = tk.Button(
+            foot,
+            text="立即更新",
+            bg=PALETTE["ok_bg"],
+            fg=PALETTE["ok"],
+            activebackground=PALETTE["ok"],
+            activeforeground=PALETTE["bg_deep"],
+            relief="flat",
+            bd=0,
+            padx=16,
+            pady=7,
+            cursor="hand2",
+            font=(font_family, 9, "bold"),
+        )
+        update_btn.pack(side="right", padx=(0, 8))
+
+        def _on_update() -> None:
+            update_btn.configure(state="disabled", text="更新中…")
+            later_btn.configure(state="disabled")
+            status_var.set("正在后台自动更新 ZeroMem 引擎，请稍候…")
+
+            def _do_apply() -> None:
+                res = apply_update(info.latest_version)
+
+                def _done() -> None:
+                    if not dlg.winfo_exists():
+                        return
+                    if res.ok:
+                        status_lbl.configure(fg=PALETTE["ok"])
+                        status_var.set(res.message)
+                        later_btn.configure(state="normal", text="稍后重启", command=dlg.destroy)
+                        update_btn.configure(state="normal", text="立即重启生效", command=self._restart_hud_process)
+                    else:
+                        status_lbl.configure(fg=PALETTE["danger"])
+                        err_hint = f"{res.message}（{res.error}）" if res.error else res.message
+                        status_var.set(err_hint)
+                        later_btn.configure(state="normal", text="关闭", command=dlg.destroy)
+                        update_btn.configure(state="normal", text="重试")
+
+                try:
+                    self.root.after(0, _done)
+                except Exception:
+                    pass
+
+            threading.Thread(target=_do_apply, daemon=True).start()
+
+        update_btn.configure(command=_on_update)
+        dlg.protocol("WM_DELETE_WINDOW", _on_later)
 
     def close(self) -> None:
         self._stop_event.set()

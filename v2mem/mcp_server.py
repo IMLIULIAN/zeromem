@@ -157,7 +157,7 @@ class MCPStdioServer:
                     "capabilities": {"tools": {"listChanged": False}},
                     "serverInfo": {
                         "name": "zeromem",
-                        "version": "0.2.1",
+                        "version": "0.2.2",
                     },
                     "instructions": (
                         "ZeroMem (零忆) local evidence-grounded memory powered by Qwen3.5-4B-Memory-V2. "

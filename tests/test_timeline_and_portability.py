@@ -25,9 +25,12 @@ from v2mem import (
 from v2mem.cli import build_parser, main as cli_main
 from v2mem.contracts import (
     FACT_ADMISSION_SYSTEM,
+    FACT_EXTRACTION_SYSTEM,
     FACT_SUPERSESSION_SYSTEM,
     Segment,
+    guard_fact,
     has_supersession_cue,
+    is_evidence_verbatim_in_fact,
     is_noop_revision,
 )
 from v2mem.governance import restore_evicted, soft_evict
@@ -456,6 +459,8 @@ class TestTimelineAndPortability(unittest.TestCase):
             self.assertEqual(res_file["facts_exported"], 3)
             self.assertEqual(res_file["superseded_facts"], 1)
             self.assertEqual(res_file["expired_facts"], 1)
+            self.assertTrue(res_file["fold_verbatim"])
+            self.assertEqual(res_file["verbatim_evidence_folded"], 1)
             md_content = single_md.read_text(encoding="utf-8")
             self.assertIn("generator: \"ZeroMem\"", md_content)
             self.assertIn("`替代 #1`", md_content)
@@ -463,11 +468,21 @@ class TestTimelineAndPortability(unittest.TestCase):
             self.assertIn("已过期（until 2025-12-31）", md_content)
             self.assertIn("> **原文证据 (`s0` · `user`)**: 2025-08-01 初版端口 8080", md_content)
             self.assertIn("> **原文证据 (`s0`)**: 2026-02-01 端口改为 9090", md_content)
+            self.assertIn("> **原文证据 (`s0`)**: *（与上方事实正文一致）*", md_content)
+            self.assertNotIn("> **原文证据 (`s0`)**: 使用独立只读账号同步日志。", md_content)
+
+            # 1b) Disabling fold_verbatim expands full verbatim evidence
+            raw_md_res = export_markdown(db_path=db, as_of="2026-05-01", fold_verbatim=False)
+            self.assertFalse(raw_md_res["fold_verbatim"])
+            self.assertEqual(raw_md_res["verbatim_evidence_folded"], 0)
+            self.assertIn("> **原文证据 (`s0`)**: 使用独立只读账号同步日志。", raw_md_res["markdown"])
 
             # 2) Obsidian / Git per-namespace directory export
             vault_dir = root / "vault"
             res_dir = export_markdown(db_path=db, output_dir=vault_dir, as_of="2026-05-01")
             self.assertEqual(res_dir["mode"], "directory")
+            self.assertTrue(res_dir["fold_verbatim"])
+            self.assertEqual(res_dir["verbatim_evidence_folded"], 1)
             self.assertTrue((vault_dir / "INDEX.md").is_file())
             self.assertTrue((vault_dir / "project_alpha.md").is_file())
             self.assertTrue((vault_dir / "ops_sec.md").is_file())
@@ -475,7 +490,7 @@ class TestTimelineAndPortability(unittest.TestCase):
             self.assertIn("[project:alpha](./project_alpha.md)", index_txt)
             self.assertIn("[ops/sec](./ops_sec.md)", index_txt)
 
-            # 3) CLI `zmem export --md` stdout + date slice
+            # 3) CLI `zmem export --md` stdout + date slice + --no-fold-verbatim
             buf = io.StringIO()
             with patch.dict(os.environ, {"USERPROFILE": str(root), "HOME": str(root)}):
                 with redirect_stdout(buf):
@@ -495,6 +510,47 @@ class TestTimelineAndPortability(unittest.TestCase):
             stdout_md = buf.getvalue()
             self.assertIn("正式服务端口迁移为 9090", stdout_md)
             self.assertNotIn("初版服务端口为 8080", stdout_md)
+
+            buf_unfolded = io.StringIO()
+            with patch.dict(os.environ, {"USERPROFILE": str(root), "HOME": str(root)}):
+                with redirect_stdout(buf_unfolded):
+                    rc2 = cli_main(
+                        [
+                            "--db",
+                            str(db),
+                            "export",
+                            "--md",
+                            "--ns",
+                            "ops/sec",
+                            "--no-fold-verbatim",
+                        ]
+                    )
+            self.assertEqual(rc2, 0)
+            self.assertIn("> **原文证据 (`s0`)**: 使用独立只读账号同步日志。", buf_unfolded.getvalue())
+
+            # Hardened extraction prompt, pure native admission prompt, verbatim check & tail stripping
+            self.assertIn("优先使用简体中文", FACT_EXTRACTION_SYSTEM)
+            self.assertIn("NEVER expand acronyms", FACT_EXTRACTION_SYSTEM)
+            self.assertIn("bare counts/metrics", FACT_EXTRACTION_SYSTEM)
+            self.assertIn("never leave empty when named entities appear", FACT_EXTRACTION_SYSTEM)
+            self.assertNotIn("Language rule", FACT_ADMISSION_SYSTEM)
+            self.assertTrue(
+                is_evidence_verbatim_in_fact("AI 写出来的 WebWeb 前端代码", "AI 写出来的WebWeb前端代码")
+            )
+            self.assertTrue(
+                is_evidence_verbatim_in_fact("使用独立只读账号同步日志", "使用独立只读账号同步日志。")
+            )
+            self.assertFalse(
+                is_evidence_verbatim_in_fact(
+                    "使用独立只读账号同步日志", "使用独立只读账号同步日志，且每日凌晨 3 点轮转。"
+                )
+            )
+            guarded, reason = guard_fact(
+                {"text": "系统默认启用亮色风格。 | Involving: user", "type": "world", "evidence": ["s0"]},
+                {"s0": Segment(id="s0", path=["note", "0"], text="系统默认启用亮色风格。")},
+            )
+            self.assertIsNone(reason)
+            self.assertEqual(guarded["text"], "系统默认启用亮色风格。")
 
             # Source DB untouched (100% read-only)
             self.assertEqual(db.read_bytes(), before_bytes)

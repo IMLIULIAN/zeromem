@@ -442,6 +442,7 @@ class Memory:
         include_superseded: bool = True,
         include_evicted: bool = False,
         frontmatter: bool = True,
+        fold_verbatim: bool = True,
     ) -> dict[str, Any]:
         return export_markdown(
             db_path=self.db_path,
@@ -454,6 +455,7 @@ class Memory:
             include_superseded=include_superseded,
             include_evicted=include_evicted,
             frontmatter=frontmatter,
+            fold_verbatim=fold_verbatim,
         )
 
     def backup(

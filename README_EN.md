@@ -179,15 +179,18 @@ zmem add -f ./notes.md --ns my-project
 zmem search "gateway rate limit" --ns demo
 zmem search "Project A" --ns demo --occurred-from 2025-01-01 --occurred-to 2025-12-31
 
-# Read-only Markdown export with bound citations (Obsidian / Git friendly)
+# Read-only Markdown export with bound citations (Obsidian / Git friendly; folds verbatim duplicates by default, pass --no-fold-verbatim to expand)
 zmem export --md -o ./zeromem-export.md
 zmem export --md --dir ./obsidian-zeromem
 
 # Safe single-file snapshot via SQLite Online Backup API (no -wal/-shm sidecars, cloud-drive safe)
 zmem backup -o ./zeromem-snapshot.db --sha256
 
-# Launch desktop status pill & workbench
+# Launch desktop status pill & workbench (includes opt-in update prompt: Update Now / Later)
 zmem-hud
+
+# Check or auto-upgrade ZeroMem engine (pass --no-auto-check to opt out)
+zmem update
 
 # View database statistics
 zmem stats

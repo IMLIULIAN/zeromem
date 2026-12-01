@@ -24,6 +24,13 @@ from .governance import restore_evicted, retract_record, soft_evict
 from .memory import Memory, default_db_path, default_home_dir
 from .portability import backup_database, export_markdown
 from .trace import summarize_traces
+from .updater import (
+    apply_update,
+    check_for_update,
+    get_cached_prompt_notice,
+    set_auto_check,
+    snooze_update,
+)
 from .ollama import (
     DEFAULT_NUM_CTX,
     DEFAULT_OLLAMA_URL,
@@ -535,6 +542,7 @@ def _cmd_export(args: argparse.Namespace) -> int:
         include_superseded=not args.hide_superseded,
         include_evicted=args.include_evicted,
         frontmatter=not args.no_frontmatter,
+        fold_verbatim=not args.no_fold_verbatim,
     )
     if args.json:
         out_obj = {k: v for k, v in res.items() if k != "markdown"}
@@ -696,6 +704,80 @@ def _cmd_ui(args: argparse.Namespace) -> int:
     )
 
 
+def _cmd_update(args: argparse.Namespace) -> int:
+    if args.enable_auto_check:
+        set_auto_check(True)
+        if args.json:
+            print(json.dumps({"ok": True, "auto_check": True}, ensure_ascii=False))
+        else:
+            print("[zmem] 已开启自动更新检查。")
+        return 0
+    if args.no_auto_check:
+        set_auto_check(False)
+        if args.json:
+            print(json.dumps({"ok": True, "auto_check": False}, ensure_ascii=False))
+        else:
+            print("[zmem] 已关闭自动更新检查（随时可通过 `zmem update --check` 手动检查）。")
+        return 0
+
+    chk = check_for_update(force=True)
+    if args.check:
+        if args.json:
+            print(json.dumps(chk.to_dict(), ensure_ascii=False, indent=2))
+        elif chk.status == "offline":
+            print(f"[zmem] 暂时无法连接更新源（当前 v{chk.current_version}）：{chk.error}")
+            return 1
+        elif chk.update_available:
+            print(f"[zmem] 发现新版本 v{chk.latest_version}（当前 v{chk.current_version}）")
+            if chk.release_notes:
+                print(chk.release_notes)
+            print("执行 `zmem update` 即可自动更新。")
+        else:
+            print(f"[zmem] 当前已是最新版本 v{chk.current_version}。")
+        return 0
+
+    target = args.version or chk.latest_version
+    if not args.version:
+        if chk.status == "offline":
+            if args.json:
+                print(json.dumps(chk.to_dict(), ensure_ascii=False, indent=2))
+            else:
+                print(f"[zmem] 暂时无法连接更新源：{chk.error}", file=sys.stderr)
+            return 1
+        if not chk.update_available:
+            if args.json:
+                print(json.dumps(chk.to_dict(), ensure_ascii=False, indent=2))
+            else:
+                print(f"[zmem] 当前已是最新版本 v{chk.current_version}，无需更新。")
+            return 0
+
+    if not args.yes and not args.json:
+        print(f"[zmem] 发现新版本 v{target}（当前 v{chk.current_version}，安装方式: {chk.install_mode}）")
+        if chk.release_notes:
+            print(chk.release_notes)
+        try:
+            ans = input("是否立即自动更新？[Y/n]（输入 n 下次再说）: ").strip().lower()
+        except EOFError:
+            ans = "n"
+        if ans in {"n", "no"}:
+            snooze_update(target)
+            print("[zmem] 已记为下次再说（24 小时内不再重复提醒）。")
+            return 0
+
+    res = apply_update(target)
+    if args.json:
+        print(json.dumps(res.to_dict(), ensure_ascii=False, indent=2))
+    elif res.ok:
+        print(f"[zmem] {res.message}")
+    else:
+        print(f"[zmem] 更新未完成：{res.message}", file=sys.stderr)
+        if res.error:
+            print(f"       详情：{res.error}", file=sys.stderr)
+        if res.command:
+            print(f"       手动命令：{res.command}", file=sys.stderr)
+    return 0 if res.ok else 1
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="zmem",
@@ -789,6 +871,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_exp.add_argument("--hide-superseded", action="store_true", help="不导出已被更新事实替代的历史记录")
     p_exp.add_argument("--include-evicted", action="store_true", help="附带回收站（evicted_records）摘要表")
     p_exp.add_argument("--no-frontmatter", action="store_true", help="省略 YAML frontmatter")
+    p_exp.add_argument("--no-fold-verbatim", action="store_true", help="不折叠与正文一致的原文证据，强制展开全文")
     p_exp.add_argument("--json", action="store_true", help="输出导出回执 JSON")
     p_exp.set_defaults(func=_cmd_export)
 
@@ -864,6 +947,15 @@ def build_parser() -> argparse.ArgumentParser:
     p_aud.add_argument("--json", action="store_true", help="输出 JSON")
     p_aud.set_defaults(func=_cmd_audit)
 
+    p_upd = sub.add_parser("update", help="检查并自动更新 ZeroMem 引擎（支持 --check 仅检查 / --yes 免确认）")
+    p_upd.add_argument("--check", action="store_true", help="仅检查是否有新版本，不执行安装")
+    p_upd.add_argument("--yes", "-y", action="store_true", help="跳过交互确认直接自动更新")
+    p_upd.add_argument("--version", default=None, help="可选：指定升级到某个稳定版本号（如 0.2.2）")
+    p_upd.add_argument("--no-auto-check", action="store_true", help="关闭启动时自动检查更新")
+    p_upd.add_argument("--enable-auto-check", action="store_true", help="重新开启启动时自动检查更新")
+    p_upd.add_argument("--json", action="store_true", help="输出 JSON")
+    p_upd.set_defaults(func=_cmd_update)
+
     return parser
 
 
@@ -872,7 +964,24 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     try:
-        return int(args.func(args))
+        rc = int(args.func(args))
     except (OllamaError, ValueError) as exc:
         print(f"[zmem] 错误: {exc}", file=sys.stderr)
         return 1
+    # Subtle zero-network cached update hint on interactive TTY stderr (never touches mcp/json stdout)
+    if (
+        rc == 0
+        and getattr(args, "command", None) not in {"mcp", "update", "ui", "hud"}
+        and not getattr(args, "json", False)
+        and sys.stderr is not None
+        and hasattr(sys.stderr, "isatty")
+        and sys.stderr.isatty()
+    ):
+        notice = get_cached_prompt_notice()
+        if notice and notice.should_prompt:
+            print(
+                f"\n[zmem] 提示：ZeroMem 有新版本 v{notice.latest_version}（当前 v{notice.current_version}），"
+                "运行 `zmem update` 即可自动更新。",
+                file=sys.stderr,
+            )
+    return rc
