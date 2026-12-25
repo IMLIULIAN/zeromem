@@ -1,4 +1,4 @@
-"""ZeroMem (零忆) core package tailored for Qwen3.5-4B-Memory-V2."""
+"""ZeroMem (零忆) core package tailored for ZeroMem-Core-4B (compatible with Qwen3.5-4B-Memory-V2)."""
 
 from .audit import audit_rules_vs_memory
 from .expiry import parse_until_date
@@ -15,7 +15,7 @@ from .updater import (
     snooze_update,
 )
 
-__version__ = "0.2.2"
+__version__ = "0.2.3"
 
 __all__ = [
     "Memory",

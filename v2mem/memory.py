@@ -245,7 +245,7 @@ def format_recall_context(
 
 
 class Memory:
-    """Out-of-the-box local memory engine tailored for Qwen3.5-4B-Memory-V2."""
+    """Out-of-the-box local memory engine tailored for ZeroMem-Core-4B (V2 compatible)."""
 
     def __init__(
         self,

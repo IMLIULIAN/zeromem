@@ -18,17 +18,37 @@ from typing import Any
 DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434"
 DEFAULT_NUM_CTX = 8192
 
-HF_REPO_ID = "IMLIULIAN/qwen3.5-4b-memory-v2"
-MODELSCOPE_BASE_URL = "https://modelscope.cn/models/IMLIULIAN/qwen3.5-4b-memory-v2/resolve/master"
-HF_BASE_URL = "https://huggingface.co/IMLIULIAN/qwen3.5-4b-memory-v2/resolve/main"
+HF_REPO_ID = "IMLIULIAN/zeromem-core-4b"
+LEGACY_V2_HF_REPO_ID = "IMLIULIAN/qwen3.5-4b-memory-v2"
+MODELSCOPE_BASE_URL = "https://modelscope.cn/models/IMLIULIAN/zeromem-core-4b/resolve/master"
+HF_BASE_URL = "https://huggingface.co/IMLIULIAN/zeromem-core-4b/resolve/main"
 
 OFFICIAL_WEIGHTS: dict[str, dict[str, Any]] = {
+    "q8_0": {
+        "filename": "zeromem-core-4b-Q8_0.gguf",
+        "sha256": "53ac9c6aa8a736355c62531c1b4a5f65b9c4fab0fb494ec6c6142fd6825c5149",
+        "size_bytes": 4_482_403_232,
+        "ollama_ref": f"hf.co/{HF_REPO_ID}:Q8_0",
+        "ollama_hf_ref": f"hf.co/{HF_REPO_ID}:Q8_0",
+        "local_tag": "zeromem-core:4b",
+    },
+    "q4_k_m": {
+        "filename": "zeromem-core-4b-imatrix-Q4_K_M.gguf",
+        "sha256": "1ffb4d7cbf623842267349db69f485a98a8ad22c83fdfa810fbe37047ad1300b",
+        "size_bytes": 2_708_804_576,
+        "ollama_ref": f"hf.co/{HF_REPO_ID}:Q4_K_M",
+        "ollama_hf_ref": f"hf.co/{HF_REPO_ID}:Q4_K_M",
+        "local_tag": "zeromem-core:4b-q4",
+    },
+}
+
+LEGACY_V2_WEIGHTS: dict[str, dict[str, Any]] = {
     "q8_0": {
         "filename": "qwen3.5-4b-memory-v2-Q8_0.gguf",
         "sha256": "be3259d5b1e2e78a49ee889247504188dd721a03c3df420a902b754d14d08ead",
         "size_bytes": 4_482_402_624,
         "ollama_ref": "imliulian/qwen3.5-4b-memory:v2",
-        "ollama_hf_ref": f"hf.co/{HF_REPO_ID}:Q8_0",
+        "ollama_hf_ref": f"hf.co/{LEGACY_V2_HF_REPO_ID}:Q8_0",
         "local_tag": "qwen3.5:4b-memory-v2",
     },
     "q4_k_m": {
@@ -36,21 +56,33 @@ OFFICIAL_WEIGHTS: dict[str, dict[str, Any]] = {
         "sha256": "58d2b7939b43069cc2c610107a2f802f6c869ac30707bd183fc36dd670784e66",
         "size_bytes": 2_708_803_904,
         "ollama_ref": "imliulian/qwen3.5-4b-memory:v2-q4_k_m",
-        "ollama_hf_ref": f"hf.co/{HF_REPO_ID}:Q4_K_M",
+        "ollama_hf_ref": f"hf.co/{LEGACY_V2_HF_REPO_ID}:Q4_K_M",
         "local_tag": "qwen3.5:4b-memory-v2-q4",
     },
 }
 
 PREFERRED_LOCAL_MODELS = (
+    # Primary recommended: ZeroMem-Core-4B (Q8_0 -> imatrix Q4_K_M)
+    "zeromem-core:4b",
+    "zeromem-core:4b-q8_0",
+    "imliulian/zeromem-core:4b",
+    f"hf.co/{HF_REPO_ID}:Q8_0",
+    f"hf.co/{HF_REPO_ID}:q8_0",
+    "zeromem-core:4b-q4",
+    "zeromem-core:4b-q4_k_m",
+    "imliulian/zeromem-core:4b-q4_k_m",
+    f"hf.co/{HF_REPO_ID}:Q4_K_M",
+    f"hf.co/{HF_REPO_ID}:q4_k_m",
+    # Backward-compatible legacy fallback: Qwen3.5-4B-Memory-V2
     "imliulian/qwen3.5-4b-memory:v2",
     "imliulian/qwen3.5-4b-memory:v2-q8_0",
     "qwen3.5:4b-memory-v2",
-    f"hf.co/{HF_REPO_ID}:Q8_0",
-    f"hf.co/{HF_REPO_ID}:q8_0",
+    f"hf.co/{LEGACY_V2_HF_REPO_ID}:Q8_0",
+    f"hf.co/{LEGACY_V2_HF_REPO_ID}:q8_0",
     "imliulian/qwen3.5-4b-memory:v2-q4_k_m",
     "qwen3.5:4b-memory-v2-q4",
-    f"hf.co/{HF_REPO_ID}:Q4_K_M",
-    f"hf.co/{HF_REPO_ID}:q4_k_m",
+    f"hf.co/{LEGACY_V2_HF_REPO_ID}:Q4_K_M",
+    f"hf.co/{LEGACY_V2_HF_REPO_ID}:q4_k_m",
 )
 
 
@@ -59,8 +91,16 @@ class OllamaError(RuntimeError):
 
 
 def _is_v2_model_name(name: str) -> bool:
+    """Match ZeroMem-Core-4B as well as legacy V2-protocol local models."""
     low = name.lower()
-    return ("memory-v2" in low) or ("qwen3.5-4b-memory:v2" in low)
+    return (
+        ("zeromem-core" in low)
+        or ("memory-v2" in low)
+        or ("qwen3.5-4b-memory:v2" in low)
+    )
+
+
+_is_supported_model_name = _is_v2_model_name
 
 
 class OllamaClient:
@@ -122,11 +162,11 @@ class OllamaClient:
                 self._resolved_model = name
                 return name
         raise OllamaError(
-            "本机 Ollama 未检测到 Qwen3.5-4B-Memory-V2 模型。\n"
+            "本机 Ollama 未检测到 ZeroMem-Core-4B（或兼容旧版 Qwen3.5-4B-Memory-V2）模型。\n"
             "请运行以下任一命令一键安装：\n"
             "  1) zmem setup --source modelscope  # 国内推荐（魔搭高速镜像）\n"
             "  2) zmem setup --source hf          # HuggingFace GGUF 直拉\n"
-            "  3) zmem setup --source ollama      # Ollama Hub 拉取\n"
+            "  3) zmem setup --source ollama      # Ollama 拉取\n"
             "  4) zmem setup --gguf <本地gguf路径> # 已有 GGUF 一键注册"
         )
 

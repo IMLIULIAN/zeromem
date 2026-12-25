@@ -4,7 +4,7 @@
 
 # ZeroMem（零忆）
 
-> **by ZeroZoneX · 面向开源模型 [`Qwen3.5-4B-Memory-V2`](https://huggingface.co/IMLIULIAN/qwen3.5-4b-memory-v2) 的轻量本地记忆引擎**  
+> **by ZeroZoneX · 面向开源模型 [`ZeroMem-Core-4B`](https://huggingface.co/IMLIULIAN/zeromem-core-4b)（向下兼容 [`Qwen3.5-4B-Memory-V2`](https://huggingface.co/IMLIULIAN/qwen3.5-4b-memory-v2)）的轻量本地记忆引擎**  
 > 作者：**B站IM榴莲 (IMLIULIAN)** · Apache-2.0（兼容原 `v2-memory` / `v2mem` 命令与导入）
 
 项目围绕尽量简单的本地部署做了四项克制取舍：**无第三方 Python 依赖**（仅用 Python 3.9+ 标准库，含 MCP stdio 服务）、**无外部向量库与 Embedding 模型**（单个 SQLite 文件 + 双轨 FTS5）、**写入阶段不消耗云端 API**（由本地 4B 模型完成抽取与写前审校）、**入库前双层凭据脱敏**（常见密钥自动替换为 `[REDACTED]`，降低云端外泄风险）。
@@ -43,12 +43,15 @@
 | **L1：+4B 抽取（无验收/守卫）** | 10/10 (100%) | 11/12 (91.7%) | 1.34% (5/373) | 9.65% (36/373) | 2,635.7 | 1,886.0 / 1,925.3 (-93.9% vs B) | 库 4 / 云 8 ⚠️ | 558.19s (71) | 6.47ms |
 | **L2：+1 轮原生验收（无守卫）** | 9/10 (90%) | 11/12 (91.7%) | 0.54% (2/370) | 7.03% (26/370) | 2,275.7 | 1,722.6 / 1,747.3 (-94.5% vs B) | 库 4 / 云 8 ⚠️ | 692.39s (142) | 4.99ms |
 | **L3：v0.2.0 修复前** | 9/10 (90%) | 11/12 (91.7%) | 1.07% (4/373) | 8.31% (31/373) | 2,313.4 | 1,742.1 / 1,777.9 (-94.4% vs B) | **库 0 / 云 0** ✅ | 751.59s (142) | 4.63ms |
-| **L3-FIX：v0.2.1 修复后** | **10/10 (100%)** | **11/12 (91.7%)** | **0.00% (0/368)** | **6.79% (25/368)** | **1,919.6 (-17.0%)** | **1,499.5 (-13.9%) / 1,720.2 (-94.6% vs B)** | **库 0 / 云 0** ✅ | 853.09s (147, 门控5) | **3.73ms** |
-| **L3-FIX-FO：修复后纯事实** | **10/10 (100%)** | **11/12 (91.7%)** | **0.00% (0/368)** | **6.79% (25/368)** | 1,407.1 | 1,233.3 / 1,349.3 (-95.7% vs B) | **库 0 / 云 0** ✅ | 复用 L3-FIX | 4.03ms |
+| **L3-FIX：v0.2.1 修复后 (`Memory-V2`)** | **10/10 (100%)** | **11/12 (91.7%)** | **0.00% (0/368)** | **6.79% (25/368)** | **1,919.6 (-17.0%)** | **1,499.5 (-13.9%) / 1,720.2 (-94.6% vs B)** | **库 0 / 云 0** ✅ | 853.09s (147, 门控5) | **3.73ms** |
+| **L3-FIX-FO：修复后纯事实 (`Memory-V2`)** | **10/10 (100%)** | **11/12 (91.7%)** | **0.00% (0/368)** | **6.79% (25/368)** | 1,407.1 | 1,233.3 / 1,349.3 (-95.7% vs B) | **库 0 / 云 0** ✅ | 复用 L3-FIX | 4.03ms |
+| **L3-FIX (`ZeroMem-Core-4B` v0.2.3 默认)** | 9/10 (90%) | **11/12 (91.7%)** | **0.00% (0/300)** | **5.00% (15/300)** | **1,436.0 (-25.2%)** | **1,427.1 / 1,429.8 (-95.5% vs B)** | **库 0 / 云 0** ✅ | 本地 145 次 (门控3) | 6.22ms |
+| **L3-FIX-FO (`ZeroMem-Core-4B` 纯事实)** | 9/10 (90%) | **11/12 (91.7%)** | **0.00% (0/300)** | **5.00% (15/300)** | **859.8 (-38.9%)** | **1,095.1 / 1,090.0 (-96.6% vs B)** | **库 0 / 云 0** ✅ | 复用 Core-4B | 4.29ms |
 
 > **诚实结论与边界**：
+> - **v0.2.3 新权重实证（`ZeroMem-Core-4B` 彻底解决中译英膨胀）**：换装 100% 协议兼容的 [`ZeroMem-Core-4B`](https://huggingface.co/IMLIULIAN/zeromem-core-4b) 后，中文事实同语种率由旧版 `Memory-V2` 的 **`22.3%`（82/368）** 跃升至 **`100.0%`（300/300）**，索引正文由 `114,185` 字（`219.8%` 膨胀）精炼至 **`27,617` 字（原语料 `53.2%`，净减 `-75.8%`）**；全库联合错误率从 `6.79%` 再降至 **`5.00%`（15/300，`value_error=0`、`ungrounded 14→5`）**；纯事实模式云端单题平均输入降至 **`1,090.0` tok（`-96.6%` vs B 组）**，**首次低于未脱敏的 L0 原文段裸搜（`1,149.9` tok）**。需诚实说明：因新权重对架构反转结论（`sig_05`）表述更为凝练未命中旧版正则预筛词，本组语料未生成替代链边（0 假阳、Top-1 为 `9/10`），Recall@6 仍完整覆盖新旧文档且 12 题准确率保持 `11/12 (91.7%)`。
 > - **v0.2.1 三项修复实证**：将写前验收恢复为纯净原生 3 字段合同、拦截空转 `revise`（转入 `hold`）、并把替代链拆为门控独立轻量调用（71 篇仅 5 篇触发）后，规则缺陷率降至 **0.00%**、先验模板泄漏（规则/裁判）双归零（`4/6 → 0/0`）、全库联合错误率降至 **6.79%**（相对 L1 降 `-29.6%`，反超 L2）、替代链假阳暴跌 `-83.3%` 且精准连上核心架构反转边（带动 Top-1 命中率回升 **10/10**）；叠加召回共享/同文原文段去重折叠后，12/12 题上下文字符全线下降（均值 `-17.0%`），11 道单步题云端输入实省 `-13.9%`（注：Q10 伪命题拒答题在 `deepseek-flash` 下触发了 2-step 内部核验试探，故表内同时给出 11 单步与 12 题全口径）。
-> - **不夸大单查召回**：在静态单主题 FTS5 直查下，L0 裸原文段检索已能达到 11/12 且仅耗 `1,150 tok`；ZeroMem 的核心增量价值在于 **云端写入 ¥0、明文密钥 0 外泄（L0/L1/L2 均外泄 8 次）、事件生效日结构化接地、时间线演化排序以及 Agent MCP 跨文档拆查（12/12）**。当前双轨 Token 仍略高于 L0 的主因是 `Qwen3.5-4B-Memory-V2` 对中文文档常输出较长英文事实（索引字数约 `2.35×` 膨胀），该问题已列为下一代 4B 同语种精炼微调的重点。
+> - **不夸大单查召回**：在静态单主题 FTS5 直查下，L0 裸原文段检索已能达到 11/12 且仅耗 `1,150 tok`；ZeroMem 的核心增量价值在于 **云端写入 ¥0、明文密钥 0 外泄（L0/L1/L2 均外泄 8 次）、事件生效日结构化接地、时间线演化排序以及 Agent MCP 跨文档拆查（12/12）**。升级至 `ZeroMem-Core-4B` 后，纯事实档已同步实现比 L0 更低的云端输入 Token。
 
 ![ZeroMem 5.2万字四档消融与v0.2.1修复前后实测](docs/images/zeromem_ablation_50k.png)
 
@@ -154,15 +157,15 @@ zmem disconnect --all           # 安全移除 ZeroMem 配置（不影响其他 
 
 ---
 
-## 配套开源模型权重
+## 配套开源模型权重（默认 `ZeroMem-Core-4B`，向下兼容 `Memory-V2`）
 
 | 平台 | 地址 | 说明 |
 | :--- | :--- | :--- |
-| **ModelScope 魔搭** | https://modelscope.cn/models/IMLIULIAN/qwen3.5-4b-memory-v2 | **国内推荐**（`--source modelscope`，自动校验 SHA-256 并注册到 Ollama） |
-| **Hugging Face** | https://huggingface.co/IMLIULIAN/qwen3.5-4b-memory-v2 | **海外推荐**（`--source hf`，`ollama pull hf.co/IMLIULIAN/qwen3.5-4b-memory-v2:Q8_0`） |
-| **本地离线 GGUF** | `zmem setup --gguf ./qwen3.5-4b-memory-v2-Q8_0.gguf` | 断网/内网环境直接导入注册 |
+| **ModelScope 魔搭** | https://modelscope.cn/models/IMLIULIAN/zeromem-core-4b | **国内推荐**（`--source modelscope`，自动校验 SHA-256 并注册到 Ollama） |
+| **Hugging Face** | https://huggingface.co/IMLIULIAN/zeromem-core-4b | **海外推荐**（`--source hf`，`ollama pull hf.co/IMLIULIAN/zeromem-core-4b:Q8_0`） |
+| **本地离线 GGUF** | `zmem setup --gguf ./zeromem-core-4b-Q8_0.gguf` | 断网/内网环境直接导入注册（亦继续自动识别已安装的旧版 `Qwen3.5-4B-Memory-V2`） |
 
-> **量化档位建议**：独立显存 `>= 7.5 GB`（或 Apple Silicon 统一内存 `>= 16 GB`）建议优先使用 **`Q8_0`（4.48 GB）**，写前审校稳定度更好；中小显存、8 GB Mac 或纯 CPU 环境默认选择 **`Q4_K_M`（2.71 GB，可显式指定 `--quant q4_k_m`）** 以减少显存溢出回落。
+> **量化档位建议**：独立显存 `>= 7.5 GB`（或 Apple Silicon 统一内存 `>= 16 GB`）建议优先使用 **`Q8_0`（4.48 GB）**；中小显存、8 GB Mac 或纯 CPU 环境默认选择 **`imatrix Q4_K_M`（2.71 GB，可显式指定 `--quant q4_k_m`）**，实测写前审校错误拦截率与 Q8 持平。
 
 ---
 
@@ -290,6 +293,6 @@ python -m unittest discover -s tests -p "test_live_v2.py" -v
 
 - **开源协议**：**Apache License 2.0**（详见 [LICENSE](LICENSE) 与 [NOTICE](NOTICE)）
 - **作者**：**B站IM榴莲 (IMLIULIAN)** · **ZeroZoneX**
-- **配套模型**：[`Qwen3.5-4B-Memory-V2`](https://huggingface.co/IMLIULIAN/qwen3.5-4b-memory-v2)（衍生自 `Qwen/Qwen3.5-4B`，Apache-2.0）
+- **配套模型**：[`ZeroMem-Core-4B`](https://huggingface.co/IMLIULIAN/zeromem-core-4b)（默认推荐，向下兼容 [`Qwen3.5-4B-Memory-V2`](https://huggingface.co/IMLIULIAN/qwen3.5-4b-memory-v2)，均衍生自 `Qwen/Qwen3.5-4B`，Apache-2.0）
 - **Schema 血缘与兼容致谢**：本引擎事实抽取/审校协议中的核心语义字段（`bank`、`type: world | experience | observation`、`occurred_start` / `occurred_end` / `mentioned_at`、`where`、`entities`）受开源项目 [**Vectorize Hindsight**](https://github.com/vectorize-io/hindsight)（MIT License）启发并保持概念/Schema 兼容；ZeroMem 的零依赖单文件 SQLite + 双轨 FTS5 存储层、写前原文对照审校、确定性规则守卫、时间线替代链、凭据脱敏、只读导出/在线备份、MCP 服务与桌面工作台均为独立从零实现，不含 Hindsight 源码。
 - **同名论文消歧**：本项目 **ZeroMem（零忆）** 是面向本地 4B 专模的零依赖 SQLite/FTS5 记忆引擎，与学术论文 *Zero-Mem: Zero-Token Memory Operations for LLM Agents*（Yilin Xiao et al., [arXiv:2607.29377](https://arxiv.org/abs/2607.29377), 2026 年 7 月，主张全流程不调用 LLM 的非生成式图谱/时间层次记忆）名称相近，但两者完全独立，无作者、代码、模型或隶属关系。

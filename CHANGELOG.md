@@ -2,6 +2,17 @@
 
 All notable changes to **ZeroMem（零忆）** (`zeromem` / `v2mem`) are documented in this file.
 
+## [0.2.3] - 2026-12-24
+
+### Upgraded
+- **Default Specialist Model Upgraded to `ZeroMem-Core-4B` (`v2mem/ollama.py`, `v2mem/cli.py`, `pyproject.toml`)**:
+  - Updated default weights (`HF_REPO_ID = "IMLIULIAN/zeromem-core-4b"`, ModelScope mirror, and verified SHA-256 checksums) to **`ZeroMem-Core-4B`** (`zeromem-core-4b-Q8_0.gguf` and `zeromem-core-4b-imatrix-Q4_K_M.gguf`), 100% compatible with the V2 dual-task JSON protocol.
+  - Preserved full backward compatibility: `OllamaClient.resolve_model()` prioritizes `zeromem-core:4b*` when installed, seamlessly reuses already-resident compatible models to prevent VRAM churn, and automatically falls back to existing `Qwen3.5-4B-Memory-V2` installations without breaking old environments.
+- **Verified 52k-Char End-to-End Upgrade (`L3-FIX` & `L3-FIX-FO`, 71 Docs × 12 Qs, `deepseek-flash`)**:
+  - Chinese same-language fact ratio jumped from `22.3% (82/368)` to **`100.0% (300/300)`**, shrinking indexed fact text by **`-75.8%`** (`114,185 -> 27,617` chars, `53.2%` of raw corpus vs. `219.8%` bloat).
+  - Full-DB combined error rate (deterministic rules ∪ independent judge) dropped from `6.79% (25/368)` to **`5.00% (15/300)`** (`value_error: 2 -> 0`, `ungrounded: 14 -> 5`, `0` plaintext secret leaks).
+  - Rendered context fell `-25.2%` (`1,919.6 -> 1,436.0` chars) on `L3-FIX` (`1,429.8` avg tok, `-95.5%` vs. full-context) and `-38.9%` (`1,407.1 -> 859.8` chars) on `L3-FIX-FO` (`1,090.0` avg tok, `-96.6%` vs. full-context—beating unredacted raw-segment FTS5 `L0` at `1,149.9` tok) while preserving `11/12` accuracy.
+
 ## [0.2.2] - 2026-12-01
 
 ### Added

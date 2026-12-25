@@ -4,7 +4,7 @@
 
 # ZeroMem (零忆)
 
-> **by ZeroZoneX · A Lightweight Local Memory Engine for [`Qwen3.5-4B-Memory-V2`](https://huggingface.co/IMLIULIAN/qwen3.5-4b-memory-v2)**  
+> **by ZeroZoneX · A Lightweight Local Memory Engine for [`ZeroMem-Core-4B`](https://huggingface.co/IMLIULIAN/zeromem-core-4b) (backward-compatible with [`Qwen3.5-4B-Memory-V2`](https://huggingface.co/IMLIULIAN/qwen3.5-4b-memory-v2))**  
 > Created by **B站IM榴莲 (IMLIULIAN)** · Apache-2.0 (backward-compatible with `v2-memory` / `v2mem` CLI & imports)
 
 ZeroMem is built around four simple engineering constraints to keep local setup minimal: **no third-party Python dependencies** (Python 3.9+ stdlib only, including the MCP stdio server), **no external vector DB or embedding model** (single SQLite file with dual-track FTS5), **no cloud API cost on write** (local 4B extraction and pre-write admission), and **local credential redaction** before persistence (`[REDACTED]`).
@@ -43,12 +43,15 @@ On the same 71-document corpus (51,947 chars) × 12 questions, identical `tokeni
 | **L1: +4B Extract (No Admit/Guard)** | 10/10 (100%) | 11/12 (91.7%) | 1.34% (5/373) | 9.65% (36/373) | 2,635.7 | 1,886.0 / 1,925.3 (-93.9% vs B) | DB 4 / Cloud 8 ⚠️ | 558.19s (71) | 6.47ms |
 | **L2: +1-Round Native Admit** | 9/10 (90%) | 11/12 (91.7%) | 0.54% (2/370) | 7.03% (26/370) | 2,275.7 | 1,722.6 / 1,747.3 (-94.5% vs B) | DB 4 / Cloud 8 ⚠️ | 692.39s (142) | 4.99ms |
 | **L3: ZeroMem v0.2.0 (Before Fix)** | 9/10 (90%) | 11/12 (91.7%) | 1.07% (4/373) | 8.31% (31/373) | 2,313.4 | 1,742.1 / 1,777.9 (-94.4% vs B) | **DB 0 / Cloud 0** ✅ | 751.59s (142) | 4.63ms |
-| **L3-FIX: ZeroMem v0.2.1 (Upgraded)** | **10/10 (100%)** | **11/12 (91.7%)** | **0.00% (0/368)** | **6.79% (25/368)** | **1,919.6 (-17.0%)** | **1,499.5 (-13.9%) / 1,720.2 (-94.6% vs B)** | **DB 0 / Cloud 0** ✅ | 853.09s (147, gated 5) | **3.73ms** |
-| **L3-FIX-FO: Facts-Only (Same DB)** | **10/10 (100%)** | **11/12 (91.7%)** | **0.00% (0/368)** | **6.79% (25/368)** | 1,407.1 | 1,233.3 / 1,349.3 (-95.7% vs B) | **DB 0 / Cloud 0** ✅ | Reuses L3-FIX | 4.03ms |
+| **L3-FIX: ZeroMem v0.2.1 (`Memory-V2`)** | **10/10 (100%)** | **11/12 (91.7%)** | **0.00% (0/368)** | **6.79% (25/368)** | **1,919.6 (-17.0%)** | **1,499.5 (-13.9%) / 1,720.2 (-94.6% vs B)** | **DB 0 / Cloud 0** ✅ | 853.09s (147, gated 5) | **3.73ms** |
+| **L3-FIX-FO: Facts-Only (`Memory-V2`)** | **10/10 (100%)** | **11/12 (91.7%)** | **0.00% (0/368)** | **6.79% (25/368)** | 1,407.1 | 1,233.3 / 1,349.3 (-95.7% vs B) | **DB 0 / Cloud 0** ✅ | Reuses L3-FIX | 4.03ms |
+| **L3-FIX (`ZeroMem-Core-4B`, v0.2.3 Default)** | 9/10 (90%) | **11/12 (91.7%)** | **0.00% (0/300)** | **5.00% (15/300)** | **1,436.0 (-25.2%)** | **1,427.1 / 1,429.8 (-95.5% vs B)** | **DB 0 / Cloud 0** ✅ | Local 145 calls (gated 3) | 6.22ms |
+| **L3-FIX-FO (`ZeroMem-Core-4B`, Facts-Only)** | 9/10 (90%) | **11/12 (91.7%)** | **0.00% (0/300)** | **5.00% (15/300)** | **859.8 (-38.9%)** | **1,095.1 / 1,090.0 (-96.6% vs B)** | **DB 0 / Cloud 0** ✅ | Reuses Core-4B | 4.29ms |
 
 > **Verified Takeaways & Honest Boundaries**:
+> - **v0.2.3 Default Weights (`ZeroMem-Core-4B`)**: Upgrading to the 100% protocol-compatible [`ZeroMem-Core-4B`](https://huggingface.co/IMLIULIAN/zeromem-core-4b) raised Chinese same-language fact compliance from **`22.3%` (82/368)** to **`100.0%` (300/300)**, cutting indexed fact text by **`-75.8%`** (`114,185 -> 27,617` chars, `53.2%` of raw corpus vs. `219.8%` bloat), lowering full-DB combined error rate to **`5.00%` (15/300, `0` value/date errors, `ungrounded 14 -> 5`)**, and bringing facts-only cloud input down to **`1,090.0` tok (`-96.6%` vs Group B)**—surpassing unredacted raw-segment FTS5 (`L0`, `1,149.9` tok). Note: due to more concise wording on `sig_05`, ZeroMem's regex cue filter generated `0` supersession edges (`0` FP, Top-1 `9/10`), while Recall@6 still retrieved both documents and 12-Q accuracy stayed `11/12 (91.7%)`.
 > - **v0.2.1 Engine Fixes Verified**: Restoring `_admit_window` to the pure native 3-field contract, holding no-op `revise` echoes, and isolating supersession into a gated standalone pass (triggered on only 5/71 docs) drove deterministic rule defects to **0.00%**, eliminated prior template leaks (`4/6 -> 0/0` across rule & judge), cut full-DB combined error rate to **6.79%** (`-29.6%` vs L1, surpassing L2), reduced supersession false positives by `-83.3%` while linking the core architectural reversal (`sig_05 -> sig_02`, lifting Top-1 hit rate from `9/10` to **10/10**). Recall evidence deduplication & verbatim folding shrank context characters on **12/12** questions (`-17.0%` avg) and cut single-step cloud input tokens by `-13.9%` (note: both 11 single-step and 12-Q means are reported because `deepseek-flash` performed a spontaneous 2-step verification on unanswerable `Q10`).
-> - **Honest Positioning**: For static single-topic FTS5 search alone, raw-segment `L0` already scores 11/12 at `1,150 tok/Q`. ZeroMem's real edge lies in **¥0 cloud write cost, zero cloud secret leaks (`8 -> 0`), structured event-date grounding, timeline supersession ranking, and autonomous MCP cross-doc decomposition (`12/12`)**. Dual-track tokens still sit slightly above `L0` mainly because `Qwen3.5-4B-Memory-V2` often expands Chinese notes into longer English facts (~`2.35×` char expansion), which is the primary target for the next-generation 4B SFT run.
+> - **Honest Positioning**: For static single-topic FTS5 search alone, raw-segment `L0` already scores 11/12 at `1,150 tok/Q`. ZeroMem's real edge lies in **¥0 cloud write cost, zero cloud secret leaks (`8 -> 0`), structured event-date grounding, timeline supersession ranking, and autonomous MCP cross-doc decomposition (`12/12`)**—and with `ZeroMem-Core-4B`, facts-only injection now beats `L0` on cloud input tokens as well.
 
 ![ZeroMem 52k-Char Ablation Ladder & v0.2.1 Fixes](docs/images/zeromem_ablation_50k_en.png)
 
@@ -154,15 +157,15 @@ zmem disconnect --all           # Cleanly remove ZeroMem without touching other 
 
 ---
 
-## Companion Open-Source Model Weights
+## Companion Open-Source Model Weights (`ZeroMem-Core-4B` Default, V2 Compatible)
 
 | Platform | Repository / Command | Notes |
 | :--- | :--- | :--- |
-| **Hugging Face** | https://huggingface.co/IMLIULIAN/qwen3.5-4b-memory-v2 | **Global Recommended** (`--source hf`, `ollama pull hf.co/IMLIULIAN/qwen3.5-4b-memory-v2:Q8_0`) |
-| **ModelScope** | https://modelscope.cn/models/IMLIULIAN/qwen3.5-4b-memory-v2 | **Mainland China Mirror** (`--source modelscope`, auto SHA-256 verification & Ollama registration) |
-| **Offline Local GGUF** | `zmem setup --gguf ./qwen3.5-4b-memory-v2-Q8_0.gguf` | Air-gapped / intranet registration |
+| **Hugging Face** | https://huggingface.co/IMLIULIAN/zeromem-core-4b | **Global Recommended** (`--source hf`, `ollama pull hf.co/IMLIULIAN/zeromem-core-4b:Q8_0`) |
+| **ModelScope** | https://modelscope.cn/models/IMLIULIAN/zeromem-core-4b | **Mainland China Mirror** (`--source modelscope`, auto SHA-256 verification & Ollama registration) |
+| **Offline Local GGUF** | `zmem setup --gguf ./zeromem-core-4b-Q8_0.gguf` | Air-gapped / intranet registration (existing `Qwen3.5-4B-Memory-V2` installs remain auto-detected) |
 
-> **Quantization Guide**: GPUs with `>= 7.5 GB` VRAM (or Apple Silicon with `>= 16 GB` unified memory) default to **`Q8_0` (4.48 GB)** for more reliable pre-write revision; smaller GPUs, 8 GB Macs, and CPU-only hosts default to **`Q4_K_M` (2.71 GB, or `--quant q4_k_m`)** to avoid memory fallback.
+> **Quantization Guide**: GPUs with `>= 7.5 GB` VRAM (or Apple Silicon with `>= 16 GB` unified memory) default to **`Q8_0` (4.48 GB)**; smaller GPUs, 8 GB Macs, and CPU-only hosts default to **`imatrix Q4_K_M` (2.71 GB, or `--quant q4_k_m`)**, which matches `Q8_0` on pre-write admission error interception.
 
 ---
 
@@ -291,6 +294,6 @@ python -m unittest discover -s tests -p "test_live_v2.py" -v
 
 - **License**: **Apache License 2.0** (see [LICENSE](LICENSE) and [NOTICE](NOTICE))
 - **Author**: **B站IM榴莲 (IMLIULIAN)** · **ZeroZoneX**
-- **Companion Model**: [`Qwen3.5-4B-Memory-V2`](https://huggingface.co/IMLIULIAN/qwen3.5-4b-memory-v2) (derived from `Qwen/Qwen3.5-4B`, Apache-2.0)
+- **Companion Model**: [`ZeroMem-Core-4B`](https://huggingface.co/IMLIULIAN/zeromem-core-4b) (default, backward-compatible with [`Qwen3.5-4B-Memory-V2`](https://huggingface.co/IMLIULIAN/qwen3.5-4b-memory-v2), both derived from `Qwen/Qwen3.5-4B`, Apache-2.0)
 - **Schema Lineage & Compatibility**: The structured fact schema conventions (`bank`, `type: world | experience | observation`, `occurred_start` / `occurred_end` / `mentioned_at`, `where`, `entities`) are inspired by and kept conceptually compatible with [**Vectorize Hindsight**](https://github.com/vectorize-io/hindsight) (MIT License). ZeroMem's zero-dependency single-file SQLite/FTS5 store, pre-write admission loop, deterministic guardrails, timeline supersession chain, credential redaction, read-only export/online backup, MCP server, and native desktop workbench are independent implementations containing no Hindsight source code.
 - **Name Disambiguation**: **ZeroMem (零忆)** is an independent local SQLite/FTS5 memory engine built around a local 4B specialist model, and is **not** affiliated with or derived from the academic paper *Zero-Mem: Zero-Token Memory Operations for LLM Agents* (Yilin Xiao et al., [arXiv:2607.29377](https://arxiv.org/abs/2607.29377), July 2026), which proposes a non-generative zero-LLM-token entity-context graph and temporal hierarchy framework.

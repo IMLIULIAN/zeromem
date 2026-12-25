@@ -457,6 +457,54 @@ class TestCore(unittest.TestCase):
             self.assertIn("并行发起 2 次", mcp_files["mcp_prompt"].read_text(encoding="utf-8"))
             self.assertIn("@deepseek-ai/dsh-mcp-client", mcp_files["dsh_mcp_patch"].read_text(encoding="utf-8"))
 
+    def test_zeromem_core_4b_default_and_legacy_v2_compat(self) -> None:
+        from v2mem.ollama import (
+            HF_REPO_ID,
+            LEGACY_V2_HF_REPO_ID,
+            OFFICIAL_WEIGHTS,
+            OllamaClient,
+            _is_v2_model_name,
+        )
+
+        self.assertEqual(HF_REPO_ID, "IMLIULIAN/zeromem-core-4b")
+        self.assertEqual(LEGACY_V2_HF_REPO_ID, "IMLIULIAN/qwen3.5-4b-memory-v2")
+        self.assertEqual(
+            OFFICIAL_WEIGHTS["q8_0"]["sha256"],
+            "53ac9c6aa8a736355c62531c1b4a5f65b9c4fab0fb494ec6c6142fd6825c5149",
+        )
+        self.assertEqual(
+            OFFICIAL_WEIGHTS["q4_k_m"]["sha256"],
+            "1ffb4d7cbf623842267349db69f485a98a8ad22c83fdfa810fbe37047ad1300b",
+        )
+        self.assertTrue(_is_v2_model_name("zeromem-core:4b"))
+        self.assertTrue(_is_v2_model_name("hf.co/IMLIULIAN/zeromem-core-4b:Q4_K_M"))
+        self.assertTrue(_is_v2_model_name("qwen3.5:4b-memory-v2"))
+        self.assertTrue(_is_v2_model_name("imliulian/qwen3.5-4b-memory:v2"))
+
+        class StubClient(OllamaClient):
+            def __init__(self, tags: list[str], running: list[str] | None = None) -> None:
+                super().__init__()
+                self._tags = tags
+                self._running = running or []
+
+            def list_models(self) -> list[str]:
+                return list(self._tags)
+
+            def list_running_models(self) -> list[str]:
+                return list(self._running)
+
+        # Prefers ZeroMem-Core-4B when both new and legacy V2 models are installed
+        c_both = StubClient(["qwen3.5:4b-memory-v2", "zeromem-core:4b"])
+        self.assertEqual(c_both.resolve_model(), "zeromem-core:4b")
+
+        # Seamlessly falls back to legacy V2 when only V2 is installed
+        c_legacy = StubClient(["qwen3.5:4b-memory-v2"])
+        self.assertEqual(c_legacy.resolve_model(), "qwen3.5:4b-memory-v2")
+
+        # Prefers already-resident compatible model to avoid VRAM thrashing
+        c_resident = StubClient(["zeromem-core:4b", "qwen3.5:4b-memory-v2"], running=["qwen3.5:4b-memory-v2"])
+        self.assertEqual(c_resident.resolve_model(), "qwen3.5:4b-memory-v2")
+
     def test_hardware_probe_and_agent_connectors_lifecycle(self) -> None:
         from v2mem.connectors import (
             connect_client,

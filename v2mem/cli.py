@@ -44,7 +44,7 @@ from .ollama import (
 
 MCP_SYSTEM_PROMPT = """# ZeroMem (零忆) MCP 推荐检索约定
 
-你已接入本地记忆库 MCP 工具 `memory_recall`、`memory_remember`、`memory_stats`、`memory_delete`（由本地 Qwen3.5-4B-Memory-V2 驱动，写入不消耗云端 API，入库自动脱敏）：
+你已接入本地记忆库 MCP 工具 `memory_recall`、`memory_remember`、`memory_stats`、`memory_delete`（由本地 ZeroMem-Core-4B / 兼容 Qwen3.5-4B-Memory-V2 驱动，写入不消耗云端 API，入库自动脱敏）：
 
 1. **先查后答**：涉及历史项目配置、参数、决议、完整哈希或进展状态时，先调用 `memory_recall` 核实，避免凭印象猜测。
 2. **单主题 1 次短查**：单一主题问题提炼 2–4 个核心关键词调用 1 次 `memory_recall`（`limit=4` 或 `6`）即可。
@@ -206,13 +206,13 @@ def _cmd_setup(args: argparse.Namespace) -> int:
     else:
         try:
             chosen_model = client.resolve_model()
-            print(f"[1/3] 已检测到本机 V2 模型: `{chosen_model}`（复用，无需重复下载）")
+            print(f"[1/3] 已检测到本机兼容模型: `{chosen_model}`（复用，无需重复下载）")
         except OllamaError:
             if args.no_pull:
-                print(f"[1/3] 本机已有模型 {len(existing)} 个，但未检测到 V2（已启用 --no-pull）。")
+                print(f"[1/3] 本机已有模型 {len(existing)} 个，但未检测到 ZeroMem-Core-4B / V2（已启用 --no-pull）。")
                 print("      请运行 `zmem setup --source modelscope`（国内）或 `--source hf`（海外）获取权重。")
                 return 2
-            print(f"[1/3] 本机未检测到 V2 模型，正在按硬件推荐自动拉取 {quant.upper()}（优先魔搭镜像，失败自动切 HuggingFace）...")
+            print(f"[1/3] 本机未检测到 ZeroMem-Core-4B / V2 模型，正在按硬件推荐自动拉取 {quant.upper()}（优先魔搭镜像，失败自动切 HuggingFace）...")
             try:
                 gguf_path = download_gguf(quant=quant, source="modelscope")
                 tag = OFFICIAL_WEIGHTS[quant]["local_tag"]
@@ -781,10 +781,10 @@ def _cmd_update(args: argparse.Namespace) -> int:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="zmem",
-        description="ZeroMem (零忆) by ZeroZoneX — zero-dependency local memory engine for Qwen3.5-4B-Memory-V2.",
+        description="ZeroMem (零忆) by ZeroZoneX — zero-dependency local memory engine for ZeroMem-Core-4B (V2 compatible).",
     )
     parser.add_argument("--db", default=None, help="SQLite 数据库路径（默认 ~/.zeromem/memory.db）")
-    parser.add_argument("--model", default=None, help="Ollama 模型名（省略则自动探测本机 V2）")
+    parser.add_argument("--model", default=None, help="Ollama 模型名（省略则自动探测本机 ZeroMem-Core-4B / 旧版 V2）")
     parser.add_argument("--ollama-url", default=DEFAULT_OLLAMA_URL, help="Ollama 地址（默认 http://127.0.0.1:11434）")
     parser.add_argument("--num-ctx", type=int, default=None, help=f"推理上下文长度（默认按硬件自动推荐，基准 {DEFAULT_NUM_CTX}）")
 
